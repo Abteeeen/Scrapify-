@@ -9,6 +9,7 @@ import html as html_escape
 import io
 import json
 import logging
+import os
 import zipfile
 from dataclasses import asdict, dataclass, field
 from typing import Awaitable, Callable
@@ -59,7 +60,12 @@ class BrowserPool:
             if self._browser is None or not self._browser.is_connected():
                 from playwright.async_api import async_playwright
                 self._playwright = await async_playwright().start()
-                self._browser = await self._playwright.chromium.launch(headless=True)
+                # SCRAPIFY_CHROMIUM_PATH points at a system/pre-installed
+                # Chromium when Playwright's own download isn't present
+                executable = os.getenv("SCRAPIFY_CHROMIUM_PATH")
+                self._browser = await self._playwright.chromium.launch(
+                    headless=True, executable_path=executable or None
+                )
         return self._browser
 
     async def fetch(self, url: str) -> str:
@@ -163,6 +169,7 @@ class DeepScraper:
 
     async def fetch(self, url: str) -> str:
         """Static-first fetch with pooled-browser fallback for JS pages."""
+        body = None
         try:
             async with httpx.AsyncClient(follow_redirects=True) as client:
                 response = await client.get(url, timeout=15.0, headers={"User-Agent": USER_AGENT})
@@ -170,10 +177,17 @@ class DeepScraper:
                 body = response.text
             if len(body) >= 500 and "You need to enable JavaScript" not in body and 'id="root"' not in body:
                 return body
-            logger.info("JS-rendered page detected for %s, using browser pool", url)
+            logger.info("JS-rendered page suspected for %s, using browser pool", url)
         except Exception as e:
             logger.warning("Static fetch failed for %s (%s), using browser pool", url, e)
-        return await self.pool.fetch(url)
+        try:
+            return await self.pool.fetch(url)
+        except Exception:
+            if body is not None:
+                # Browser unavailable/failed but we do have static HTML — use it
+                logger.warning("Browser fetch failed for %s, keeping static HTML", url)
+                return body
+            raise
 
     async def crawl(
         self,

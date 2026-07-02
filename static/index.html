@@ -129,7 +129,7 @@
             letter-spacing: 1px;
         }
 
-        input[type="text"], input[type="url"] {
+        input[type="text"], input[type="url"], input[type="number"], input[type="password"] {
             width: 100%;
             background: rgba(255,255,255,0.03);
             border: 1px solid var(--border-color);
@@ -271,6 +271,49 @@
             opacity: 0;
             transform: translateY(30px);
         }
+
+        /* Mode Toggle */
+        .mode-toggle {
+            display: inline-flex;
+            gap: 4px;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border-color);
+            border-radius: 30px;
+            padding: 4px;
+            margin-bottom: 2rem;
+        }
+
+        .mode-btn {
+            background: transparent;
+            color: var(--text-muted);
+            padding: 0.6rem 1.4rem;
+            border-radius: 24px;
+            font-size: 0.9rem;
+        }
+
+        .mode-btn.active {
+            background: var(--text-main);
+            color: var(--bg-base);
+        }
+
+        .crawl-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .status-line {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            margin-bottom: 1rem;
+        }
+
+        .downloads {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-top: 1rem;
+        }
     </style>
 </head>
 <body>
@@ -292,24 +335,49 @@
         </div>
 
         <div class="surface gsap-reveal">
+            <div class="mode-toggle" role="tablist">
+                <button class="mode-btn active" id="mode-extract" onclick="setMode('extract')">Field Extraction</button>
+                <button class="mode-btn" id="mode-crawl" onclick="setMode('crawl')">Deep Crawl</button>
+            </div>
+
             <div class="input-group">
                 <label>Target URL</label>
                 <input type="url" id="target-url" placeholder="https://news.ycombinator.com" value="https://news.ycombinator.com" autocomplete="off">
             </div>
-            
-            <div class="input-group" style="margin-top: 2rem;">
-                <label>Optional Instruction</label>
-                <input type="text" id="target-instruction" placeholder="E.g. Focus only on the top 3 items..." autocomplete="off">
+
+            <div class="input-group">
+                <label>API Key (optional — leave empty for the default workspace)</label>
+                <input type="password" id="api-key" placeholder="sk_..." autocomplete="off">
             </div>
 
-            <div class="fields-section" style="margin-top: 3rem;">
-                <div class="fields-header">
-                    <label>Data Schema</label>
-                    <button class="btn-secondary" onclick="addField()">+ Add Field</button>
+            <div id="extract-options">
+                <div class="input-group" style="margin-top: 2rem;">
+                    <label>Optional Instruction</label>
+                    <input type="text" id="target-instruction" placeholder="E.g. Focus only on the top 3 items..." autocomplete="off">
                 </div>
-                
-                <div id="fields-container">
-                    <!-- Fields injected here -->
+
+                <div class="fields-section" style="margin-top: 3rem;">
+                    <div class="fields-header">
+                        <label>Data Schema</label>
+                        <button class="btn-secondary" onclick="addField()">+ Add Field</button>
+                    </div>
+
+                    <div id="fields-container">
+                        <!-- Fields injected here -->
+                    </div>
+                </div>
+            </div>
+
+            <div id="crawl-options" style="display: none;">
+                <div class="crawl-grid" style="margin-top: 2rem;">
+                    <div class="input-group">
+                        <label>Max Depth</label>
+                        <input type="number" id="crawl-depth" value="2" min="0" max="5">
+                    </div>
+                    <div class="input-group">
+                        <label>Max Pages</label>
+                        <input type="number" id="crawl-pages" value="25" min="1" max="200">
+                    </div>
                 </div>
             </div>
 
@@ -320,12 +388,40 @@
         </div>
 
         <div class="results-container surface" id="results-area">
-            <label style="margin-bottom: 1rem; display: block; color: #fff;">Extraction Result</label>
+            <label style="margin-bottom: 1rem; display: block; color: #fff;" id="results-label">Extraction Result</label>
+            <p class="status-line" id="status-line" style="display: none;"></p>
             <pre id="json-output"></pre>
+            <div class="downloads" id="downloads"></div>
         </div>
     </main>
 
-    <script>
+    <script type="module">
+        import { scrapify } from "/static/client.js";
+
+        // If the GSAP CDN is unreachable, degrade to no animation instead of
+        // leaving .gsap-reveal elements stuck at opacity 0
+        function revealNow(target) {
+            const els = typeof target === "string" ? document.querySelectorAll(target) : [target];
+            els.forEach(el => { el.style.opacity = "1"; el.style.transform = "none"; });
+        }
+        const gsap = window.gsap || {
+            to(target) { revealNow(target); },
+            fromTo(target) { revealNow(target); }
+        };
+
+        // --- Mode toggle (v1 field extraction vs v2 deep crawl) ---
+        let mode = "extract";
+
+        function setMode(next) {
+            mode = next;
+            document.getElementById("mode-extract").classList.toggle("active", next === "extract");
+            document.getElementById("mode-crawl").classList.toggle("active", next === "crawl");
+            document.getElementById("extract-options").style.display = next === "extract" ? "block" : "none";
+            document.getElementById("crawl-options").style.display = next === "crawl" ? "block" : "none";
+            document.getElementById("btn-text").textContent =
+                next === "extract" ? "Initiate Extraction" : "Start Deep Crawl";
+        }
+
         // Store our dynamic fields
         let fields = [
             { id: 1, name: "headlines", desc: "A list of the top headlines on the page", type: "list" },
@@ -389,19 +485,23 @@
             if (field) field[key] = value;
         }
 
+        function apiKey() {
+            return document.getElementById("api-key").value.trim() || undefined;
+        }
+
+        function showResults() {
+            const resultsArea = document.getElementById("results-area");
+            resultsArea.style.display = "block";
+            gsap.fromTo(resultsArea,
+                { opacity: 0, y: 20 },
+                { opacity: 1, y: 0, duration: 0.8, ease: "power2.out" }
+            );
+        }
+
         async function executeScrape() {
             const url = document.getElementById("target-url").value;
-            const instruction = document.getElementById("target-instruction").value;
-            
             if (!url) {
                 alert("Please enter a URL");
-                return;
-            }
-
-            // Validate fields
-            const validFields = fields.filter(f => f.name.trim() !== "" && f.desc.trim() !== "");
-            if (validFields.length === 0) {
-                alert("Please ensure all fields have a name and description.");
                 return;
             }
 
@@ -410,39 +510,22 @@
             const btnLoader = document.getElementById("btn-loader");
             const resultsArea = document.getElementById("results-area");
             const jsonOutput = document.getElementById("json-output");
-            
+            const statusLine = document.getElementById("status-line");
+            const downloads = document.getElementById("downloads");
+
             btnText.style.display = "none";
             btnLoader.style.display = "block";
             resultsArea.style.display = "none";
+            statusLine.style.display = "none";
+            downloads.innerHTML = "";
+            jsonOutput.textContent = "";
 
             try {
-                // Map to API structure
-                const payload = {
-                    url: url,
-                    instruction: instruction,
-                    fields: validFields.map(f => ({ name: f.name, description: f.desc, type: f.type }))
-                };
-
-                const response = await fetch("/api/scrape", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
-
-                const data = await response.json();
-                
-                if (!response.ok) {
-                    throw new Error(data.detail || "Scraping failed");
+                if (mode === "extract") {
+                    await runExtraction(url, jsonOutput);
+                } else {
+                    await runCrawl(url, jsonOutput, statusLine, downloads);
                 }
-
-                // Show Results with Animation
-                jsonOutput.textContent = JSON.stringify(data, null, 2);
-                resultsArea.style.display = "block";
-                gsap.fromTo(resultsArea, 
-                    { opacity: 0, y: 20 },
-                    { opacity: 1, y: 0, duration: 0.8, ease: "power2.out" }
-                );
-
             } catch (error) {
                 alert(error.message);
             } finally {
@@ -451,6 +534,83 @@
                 btnLoader.style.display = "none";
             }
         }
+
+        // --- v1: single-page field extraction ---
+        async function runExtraction(url, jsonOutput) {
+            const instruction = document.getElementById("target-instruction").value;
+            const validFields = fields.filter(f => f.name.trim() !== "" && f.desc.trim() !== "");
+            if (validFields.length === 0) {
+                alert("Please ensure all fields have a name and description.");
+                return;
+            }
+
+            document.getElementById("results-label").textContent = "Extraction Result";
+            jsonOutput.style.display = "block";
+            const data = await scrapify.scrape({
+                url: url,
+                instruction: instruction,
+                fields: validFields.map(f => ({ name: f.name, description: f.desc, type: f.type }))
+            }, apiKey());
+
+            jsonOutput.textContent = JSON.stringify(data, null, 2);
+            showResults();
+        }
+
+        // --- v2: deep crawl with progress polling and multi-format downloads ---
+        async function runCrawl(url, jsonOutput, statusLine, downloads) {
+            const maxDepth = parseInt(document.getElementById("crawl-depth").value, 10);
+            const maxPages = parseInt(document.getElementById("crawl-pages").value, 10);
+
+            document.getElementById("results-label").textContent = "Deep Crawl";
+            jsonOutput.style.display = "none";
+            const created = await scrapify.createCrawl(
+                { url: url, max_depth: maxDepth, max_pages: maxPages }, apiKey());
+
+            statusLine.style.display = "block";
+            showResults();
+
+            let job;
+            do {
+                job = await scrapify.getCrawl(created.job_id, apiKey());
+                statusLine.textContent = `Status: ${job.status} — ${job.pages_crawled} page(s) crawled`;
+                if (job.status === "queued" || job.status === "running") {
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+            } while (job.status === "queued" || job.status === "running");
+
+            if (job.status === "failed") {
+                throw new Error(job.error || "Crawl failed");
+            }
+
+            statusLine.textContent = `Completed — ${job.pages_crawled} page(s) crawled. Download the results:`;
+            for (const format of ["text", "markdown", "json", "html", "zip"]) {
+                const btn = document.createElement("button");
+                btn.className = "btn-secondary";
+                btn.textContent = format === "zip" ? "All formats (.zip)" : `.${{text: "txt", markdown: "md", json: "json", html: "html"}[format]}`;
+                btn.addEventListener("click", () => downloadExport(job.job_id, format));
+                downloads.appendChild(btn);
+            }
+        }
+
+        async function downloadExport(jobId, format) {
+            // fetch + blob (instead of a plain link) so the X-API-Key header is sent
+            const headers = apiKey() ? { "X-API-Key": apiKey() } : {};
+            const response = await fetch(scrapify.exportUrl(jobId, format), { headers });
+            if (!response.ok) {
+                alert(`Download failed (${response.status})`);
+                return;
+            }
+            const blob = await response.blob();
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            const ext = { text: "txt", markdown: "md", json: "json", html: "html", zip: "zip" }[format];
+            link.download = `scrapify-${jobId}.${ext}`;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }
+
+        // Expose handlers used by inline onclick attributes (module scope isn't global)
+        Object.assign(window, { setMode, addField, removeField, updateField, executeScrape });
     </script>
 </body>
 </html>
