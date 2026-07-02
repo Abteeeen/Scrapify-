@@ -21,20 +21,33 @@ FALLBACK_MODELS = [
     "gemma2-9b-it"
 ]
 
+# Equivalent fallback chain when running against OpenRouter
+OPENROUTER_FALLBACK_MODELS = [
+    "meta-llama/llama-3.3-70b-instruct",
+    "meta-llama/llama-3.1-8b-instruct",
+    "mistralai/mixtral-8x7b-instruct",
+    "google/gemma-2-9b-it"
+]
+
 class ScraperException(Exception):
     pass
 
 class UnifiedScraper:
     def __init__(self, api_key: Optional[str] = None):
         """Initialize the unified scraper agent. Uses OPENROUTER_API_KEY from env if not provided."""
-        self.api_key = api_key or os.getenv("GROQ_API_KEY")
+        self.api_key = api_key or os.getenv("GROQ_API_KEY") or os.getenv("OPENROUTER_API_KEY")
         if not self.api_key:
-            raise ValueError("GROQ_API_KEY is required. Pass it or set it in .env")
-        
-        # We use standard OpenAI client pointed to Groq
+            raise ValueError("GROQ_API_KEY or OPENROUTER_API_KEY is required. Pass it or set it in .env")
+
+        # Groq takes priority; otherwise fall back to OpenRouter (same OpenAI-compatible API)
+        if api_key or os.getenv("GROQ_API_KEY"):
+            base_url, self.models = "https://api.groq.com/openai/v1", FALLBACK_MODELS
+        else:
+            base_url, self.models = "https://openrouter.ai/api/v1", OPENROUTER_FALLBACK_MODELS
+
         self.client = instructor.from_openai(
             AsyncOpenAI(
-                base_url="https://api.groq.com/openai/v1",
+                base_url=base_url,
                 api_key=self.api_key,
             ),
             mode=instructor.Mode.JSON  # JSON mode is most reliable for generic/free OpenRouter models
@@ -131,7 +144,7 @@ class UnifiedScraper:
         """Executes the prompt through the fallback chain until successful."""
         last_error = None
         
-        for model in FALLBACK_MODELS:
+        for model in self.models:
             print(f"    -> Trying model: {model}...")
             try:
                 response = await self.client.chat.completions.create(
