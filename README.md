@@ -1,41 +1,114 @@
-# 🕷️ Scrapify (formerly Scraper Agent)
+# 🕷️ Scrapify
 
-A blazing fast, dynamic, and LLM-powered web scraping engine. 
-Built as a "10x better" alternative to heavy node-graph scraping frameworks, Scrapify follows the **Ponytail** rule of software design: *deletion over addition, boring over clever.* 
+A multi-tenant, LLM-powered web scraping platform. Point it at any URL and it
+scrapes every corner — text, headings, links, images, tables, metadata,
+JSON-LD — across every same-origin page, and hands the results back as
+**.txt, .md, .json, and .html** (or one zip of all four).
 
-Instead of writing complex scraping pipelines, you just paste a URL, define the exact data fields you want in plain English, and the agent perfectly extracts it into structured JSON.
+Scrapify follows the **Ponytail** rule of software design: *deletion over
+addition, boring over clever.*
 
-## 🚀 Features
-- **Smart Routing:** Automatically defaults to lightning-fast static HTTP fetching. If it detects a JavaScript-rendered or blank page, it seamlessly hot-swaps to a headless `Playwright` browser.
-- **Extreme Minification:** Raw HTML breaks LLM token limits and slows down generation. Scrapify strips scripts, styles, and SVG paths, converting the DOM into ultra-dense Markdown before feeding it to the AI.
-- **Dynamic Pydantic Generation:** The FastAPI backend takes your requested fields (e.g., "Headline (List)", "Price (Text)") and creates Pydantic classes on the fly.
-- **Groq LPU Speed:** Powered by Groq's insanely fast LLMs (`llama-3.3-70b-versatile` and `mixtral-8x7b-32768`) via the `instructor` library to guarantee perfectly formatted JSON arrays and objects.
-- **Awwwards-Worthy UI:** Includes a zero-build, single-file frontend interface built with GSAP animations, glassmorphism, and Apple-tier typography.
+## Two ways to scrape
 
-## 🛠️ Installation & Usage
+| Mode | Endpoint | What it does |
+|---|---|---|
+| **Field Extraction (v1)** | `POST /api/scrape` | Define the fields you want in plain English; an LLM (Groq) extracts them from one page into structured JSON. Synchronous. |
+| **Deep Crawl (v2)** | `POST /api/v2/scrapes` | Crawls the whole site (bounded by `max_depth` / `max_pages`), extracts everything from every page, exports in four formats. Runs as a background job. |
 
-1. Clone this repository.
-2. Install the minimal dependencies:
+Both fetch statically first (httpx) and hot-swap to a **pooled headless
+Chromium** when a page is JavaScript-rendered — one shared browser across all
+requests, not one launch per fetch.
+
+## 🚀 Quick start
+
+1. Install dependencies:
    ```bash
    pip install -r requirements.txt
    playwright install chromium
    ```
-3. Create a `.env` file in the root directory and add your Groq API key:
+2. Create a `.env` with your Groq key (only needed for v1 field extraction):
    ```env
    GROQ_API_KEY=gsk_your_api_key_here
    ```
-4. Start the backend and frontend simultaneously:
+3. Run it:
    ```bash
    python api.py
    ```
-5. Open your browser and go to `http://localhost:8000`.
+4. Open `http://localhost:8000` and pick a mode.
+
+If Playwright's own Chromium download isn't available, point Scrapify at any
+installed Chromium binary: `SCRAPIFY_CHROMIUM_PATH=/path/to/chrome`.
+
+## 🔑 Multi-tenancy
+
+Every job and artifact is stored per tenant. Provision a workspace and use its
+key in the `X-API-Key` header:
+
+```bash
+curl -X POST localhost:8000/api/v2/tenants -H "Content-Type: application/json" \
+     -d '{"name": "acme"}'
+# => {"tenant_id": "...", "name": "acme", "api_key": "sk_..."}
+```
+
+Requests **without** a key run under a built-in default tenant — which is how
+every pre-tenancy client keeps working unchanged. Tenants can never see each
+other's jobs, even with a valid job id.
+
+Storage is SQLite out of the box (`scrapify.db`); set `DATABASE_URL` to a
+Postgres URL (e.g. `postgresql+asyncpg://...`) for production.
+
+## 🌊 Deep crawl API
+
+```bash
+# 1. Start a crawl (202 Accepted)
+curl -X POST localhost:8000/api/v2/scrapes -H "Content-Type: application/json" \
+     -d '{"url": "https://example.com", "max_depth": 2, "max_pages": 25}'
+# => {"job_id": "abc123", "status": "queued"}
+
+# 2. Poll progress
+curl localhost:8000/api/v2/scrapes/abc123
+# => {"status": "running", "pages_crawled": 7, ...}
+
+# 3. Download results in any format
+curl localhost:8000/api/v2/scrapes/abc123/export?format=markdown
+curl localhost:8000/api/v2/scrapes/abc123/export?format=zip -o export.zip
+```
+
+Formats: `text`, `markdown`, `json`, `html`, `zip`. Crawling is same-origin
+BFS with per-URL dedup, capped at depth 5 / 200 pages per job.
+
+## 🧬 End-to-end type safety
+
+The Pydantic models in `api.py` are the single source of truth for the API
+contract. TypeScript definitions are generated from the OpenAPI spec, and the
+frontend talks through a typed client:
+
+```bash
+python scripts/generate_types.py   # regenerate static/types/api.d.ts
+npx tsc --noEmit                   # type-check the frontend client
+```
+
+## 🧪 Tests
+
+```bash
+python -m pytest tests/
+```
+
+`tests/test_v1_contract.py` is the backward-compatibility gate: it pins the
+exact v1 wire format and must stay green through any refactor. The rest cover
+the data layer (tenant isolation), the crawl engine, and the v2 job lifecycle.
 
 ## 🧠 AI Agent Configuration (Ponytail)
-This repository contains an `AGENTS.md` and `.cursorrules` file. These enforce the **Ponytail** coding rules. Any AI agent (like Claude, Cline, or Cursor) that opens this repository will automatically adopt a lazy, token-optimizing, YAGNI (You Aren't Gonna Need It) mindset when modifying the code. 
 
-## 🔮 Future Plans & Fable 5 Handoff
-As this workflow is handed off to **CLAUDE-FABLE 5**, our future roadmap includes:
-1. **Agentic Loops:** Allowing the scraper to click pagination buttons ("Next Page") automatically until a condition is met.
-2. **Stealth Capabilities:** Adding stealth plugins to the Playwright instance to bypass advanced Cloudflare/Datadome protections.
-3. **Database Integration:** Adding a direct export pipeline to save scraped structured data into Supabase or CSV.
-4. **Agentic Reasoning:** If a requested field is hidden behind a modal or a tab, the AI agent dynamically writes Playwright code to click the tab before extracting.
+This repository contains an `AGENTS.md` and `.cursorrules` file enforcing the
+**Ponytail** coding rules: any AI agent that opens this repository adopts a
+lazy, token-optimizing, YAGNI mindset when modifying the code.
+
+## 🔮 Future plans
+
+1. **Agentic loops:** click pagination/"Next" buttons until a condition is met.
+2. **Stealth:** Playwright stealth plugins for advanced bot-protection walls.
+3. **Distributed workers:** swap the in-process job runner for a shared queue
+   behind the same repository interface.
+4. **Agentic reasoning:** have the LLM drive the browser (open tabs/modals)
+   before extracting.
