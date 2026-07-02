@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from typing import Type, TypeVar, Optional, List
 import httpx
@@ -11,14 +12,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+logger = logging.getLogger("scrapify.agent")
+
 T = TypeVar('T', bound=BaseModel)
 
-# The fallback free models on Groq
+# The fallback free models on Groq (mixtral-8x7b-32768 and gemma2-9b-it were
+# decommissioned by Groq and always failed, so they are gone from the chain)
 FALLBACK_MODELS = [
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
-    "mixtral-8x7b-32768",
-    "gemma2-9b-it"
+    "openai/gpt-oss-20b",
 ]
 
 class ScraperException(Exception):
@@ -62,14 +65,18 @@ class UnifiedScraper:
         from playwright.async_api import async_playwright
         
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=True)
+            browser = await p.chromium.launch(
+                headless=True, executable_path=os.getenv("SCRAPIFY_CHROMIUM_PATH") or None
+            )
             context = await browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             )
             page = await context.new_page()
             
-            # Wait until network is mostly idle to ensure JS has rendered
-            await page.goto(url, wait_until="networkidle")
+            # domcontentloaded + short settle: "networkidle" hangs forever on
+            # pages with long-polling/analytics traffic
+            await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(1500)
             content = await page.content()
             
             await browser.close()
@@ -96,22 +103,23 @@ class UnifiedScraper:
         raw_html = ""
         
         if force_js:
-            print(f"[*] Fetching {url} with Playwright (Dynamic)...")
+            logger.info("Fetching %s with Playwright (dynamic)", url)
             raw_html = await self._fetch_dynamic(url)
         else:
             try:
-                print(f"[*] Fetching {url} with HTTPX (Static)...")
+                logger.info("Fetching %s with HTTPX (static)", url)
                 raw_html = await self._fetch_static(url)
                 # Basic heuristic to detect JS-only pages (very short body or specific frameworks)
                 if len(raw_html) < 500 or "You need to enable JavaScript" in raw_html or "id=\"root\"" in raw_html:
-                    print("[*] Detected JS-rendered page. Falling back to Playwright...")
+                    logger.info("Detected JS-rendered page, falling back to Playwright")
                     raw_html = await self._fetch_dynamic(url)
             except Exception as e:
-                print(f"[*] Static fetch failed ({e}). Falling back to Playwright...")
+                logger.warning("Static fetch failed (%s), falling back to Playwright", e)
                 raw_html = await self._fetch_dynamic(url)
 
-        print("[*] Minifying HTML to Markdown...")
-        markdown_content = self._minify(raw_html)
+        logger.info("Minifying HTML to Markdown")
+        # BeautifulSoup parsing is CPU-bound; keep it off the event loop
+        markdown_content = await asyncio.to_thread(self._minify, raw_html)
         
         # Prevent token overflow by truncating absurdly large pages (optional safety limit)
         if len(markdown_content) > 100000:
@@ -124,7 +132,7 @@ class UnifiedScraper:
             f"--- PAGE CONTENT ---\n{markdown_content}"
         )
 
-        print("[*] Beginning LLM Extraction (with fallback chain)...")
+        logger.info("Beginning LLM extraction (with fallback chain)")
         return await self._extract_with_fallbacks(prompt, schema)
 
     async def _extract_with_fallbacks(self, prompt: str, schema: Type[T]) -> T:
@@ -132,7 +140,7 @@ class UnifiedScraper:
         last_error = None
         
         for model in FALLBACK_MODELS:
-            print(f"    -> Trying model: {model}...")
+            logger.info("Trying model %s", model)
             try:
                 response = await self.client.chat.completions.create(
                     model=model,
@@ -143,10 +151,10 @@ class UnifiedScraper:
                     ],
                     max_retries=2 # Instructor handles internal retries for schema validation failures
                 )
-                print(f"    [+] Success with {model}!")
+                logger.info("Extraction succeeded with %s", model)
                 return response
             except Exception as e:
-                print(f"    [-] Failed with {model}: {str(e)[:100]}...")
+                logger.warning("Model %s failed: %s", model, str(e)[:200])
                 last_error = e
                 continue
                 

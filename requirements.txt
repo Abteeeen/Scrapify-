@@ -8,3 +8,9 @@ instructor
 python-dotenv
 fastapi
 uvicorn
+sqlalchemy
+aiosqlite
+
+# Dev
+pytest
+pytest-asyncio
