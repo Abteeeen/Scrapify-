@@ -1,0 +1,10 @@
+httpx
+playwright
+beautifulsoup4
+html2text
+pydantic
+openai
+instructor
+python-dotenv
+fastapi
+uvicorn

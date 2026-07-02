@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unified Scraper Engine</title>
+    <!-- Modern Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- GSAP for Animations -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-base: #050505;
+            --bg-surface: rgba(20, 20, 20, 0.7);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --text-main: #f5f5f7;
+            --text-muted: #86868b;
+            --accent: #0066ff;
+            --accent-hover: #005ce6;
+            --danger: #ff3b30;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        body {
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-x: hidden;
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(0, 102, 255, 0.05) 0%, transparent 50%),
+                radial-gradient(circle at 85% 30%, rgba(255, 255, 255, 0.02) 0%, transparent 50%);
+        }
+
+        /* Glassmorphism Navigation */
+        nav {
+            width: 100%;
+            padding: 1.5rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(5, 5, 5, 0.8);
+            backdrop-filter: blur(20px);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .logo {
+            font-size: 1.25rem;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .logo-dot {
+            width: 8px;
+            height: 8px;
+            background: var(--accent);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--accent);
+        }
+
+        /* Main Container */
+        main {
+            width: 100%;
+            max-width: 900px;
+            padding: 4rem 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        .hero h1 {
+            font-size: 4rem;
+            font-weight: 700;
+            letter-spacing: -2px;
+            line-height: 1.1;
+            margin-bottom: 1rem;
+            background: linear-gradient(180deg, #fff 0%, #a0a0a0 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero p {
+            font-size: 1.25rem;
+            color: var(--text-muted);
+            max-width: 600px;
+        }
+
+        /* Card Surfaces */
+        .surface {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 2rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+        }
+
+        /* Form Elements */
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        label {
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        input[type="text"], input[type="url"] {
+            width: 100%;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1rem 1.25rem;
+            color: white;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.1);
+        }
+
+        /* Dynamic Fields Area */
+        .fields-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .field-row {
+            display: grid;
+            grid-template-columns: 1fr 2fr 100px auto;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            align-items: center;
+            opacity: 0;
+            transform: translateY(10px);
+        }
+
+        select {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1rem;
+            color: white;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            appearance: none;
+        }
+
+        select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        /* Buttons */
+        button {
+            cursor: pointer;
+            border: none;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: var(--text-main);
+            color: var(--bg-base);
+            padding: 1rem 2rem;
+            border-radius: 30px;
+            font-size: 1rem;
+            width: 100%;
+            margin-top: 2rem;
+        }
+
+        .btn-primary:hover {
+            background: white;
+            transform: scale(1.02);
+        }
+
+        .btn-secondary {
+            background: rgba(255,255,255,0.05);
+            color: var(--text-main);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            font-size: 0.85rem;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .btn-danger {
+            background: transparent;
+            color: var(--danger);
+            padding: 0.5rem;
+            border-radius: 8px;
+        }
+
+        .btn-danger:hover {
+            background: rgba(255, 59, 48, 0.1);
+        }
+
+        /* Results Area */
+        .results-container {
+            display: none;
+            margin-top: 2rem;
+        }
+
+        pre {
+            background: #0d0d0d;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1.5rem;
+            overflow-x: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.9rem;
+            color: #4ade80;
+            line-height: 1.5;
+        }
+
+        /* Loading Spinner */
+        .loader {
+            display: none;
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(0,0,0,0.1);
+            border-top-color: var(--bg-base);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin { 
+            to { transform: rotate(360deg); } 
+        }
+
+        /* GSAP Initial States */
+        .gsap-reveal {
+            opacity: 0;
+            transform: translateY(30px);
+        }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <div class="logo">
+            <div class="logo-dot"></div>
+            ScrapeEngine
+        </div>
+        <div style="font-size: 0.85rem; color: var(--text-muted);">
+            Powered by Groq LPU & Playwright
+        </div>
+    </nav>
+
+    <main>
+        <div class="hero gsap-reveal">
+            <h1>Extract anything.</h1>
+            <p>Define your data structure. Paste a URL. We handle the static routing, JS-rendering, and semantic extraction instantly.</p>
+        </div>
+
+        <div class="surface gsap-reveal">
+            <div class="input-group">
+                <label>Target URL</label>
+                <input type="url" id="target-url" placeholder="https://news.ycombinator.com" value="https://news.ycombinator.com" autocomplete="off">
+            </div>
+            
+            <div class="input-group" style="margin-top: 2rem;">
+                <label>Optional Instruction</label>
+                <input type="text" id="target-instruction" placeholder="E.g. Focus only on the top 3 items..." autocomplete="off">
+            </div>
+
+            <div class="fields-section" style="margin-top: 3rem;">
+                <div class="fields-header">
+                    <label>Data Schema</label>
+                    <button class="btn-secondary" onclick="addField()">+ Add Field</button>
+                </div>
+                
+                <div id="fields-container">
+                    <!-- Fields injected here -->
+                </div>
+            </div>
+
+            <button class="btn-primary" id="scrape-btn" onclick="executeScrape()">
+                <span id="btn-text">Initiate Extraction</span>
+                <div class="loader" id="btn-loader"></div>
+            </button>
+        </div>
+
+        <div class="results-container surface" id="results-area">
+            <label style="margin-bottom: 1rem; display: block; color: #fff;">Extraction Result</label>
+            <pre id="json-output"></pre>
+        </div>
+    </main>
+
+    <script>
+        // Store our dynamic fields
+        let fields = [
+            { id: 1, name: "headlines", desc: "A list of the top headlines on the page", type: "list" },
+            { id: 2, name: "summary", desc: "A 1-sentence summary of what this page is about", type: "string" }
+        ];
+        let nextId = 3;
+
+        // Initialize GSAP Animations on Load
+        document.addEventListener("DOMContentLoaded", () => {
+            gsap.to(".gsap-reveal", {
+                y: 0,
+                opacity: 1,
+                duration: 1,
+                stagger: 0.2,
+                ease: "power3.out"
+            });
+            renderFields();
+        });
+
+        function renderFields() {
+            const container = document.getElementById("fields-container");
+            container.innerHTML = "";
+            
+            fields.forEach((field, index) => {
+                const row = document.createElement("div");
+                row.className = "field-row";
+                row.innerHTML = `
+                    <input type="text" placeholder="Field Name (e.g. price)" value="${field.name}" onchange="updateField(${field.id}, 'name', this.value)">
+                    <input type="text" placeholder="Description (e.g. The cost in USD)" value="${field.desc}" onchange="updateField(${field.id}, 'desc', this.value)">
+                    <select onchange="updateField(${field.id}, 'type', this.value)">
+                        <option value="string" ${field.type === 'string' ? 'selected' : ''}>Text</option>
+                        <option value="list" ${field.type === 'list' ? 'selected' : ''}>List</option>
+                    </select>
+                    <button class="btn-danger" onclick="removeField(${field.id})">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                `;
+                container.appendChild(row);
+                
+                // Animate new rows
+                gsap.to(row, { y: 0, opacity: 1, duration: 0.4, delay: index * 0.1 });
+            });
+        }
+
+        function addField() {
+            fields.push({ id: nextId++, name: "", desc: "", type: "string" });
+            renderFields();
+        }
+
+        function removeField(id) {
+            if (fields.length <= 1) {
+                alert("You need at least one field.");
+                return;
+            }
+            fields = fields.filter(f => f.id !== id);
+            renderFields();
+        }
+
+        function updateField(id, key, value) {
+            const field = fields.find(f => f.id === id);
+            if (field) field[key] = value;
+        }
+
+        async function executeScrape() {
+            const url = document.getElementById("target-url").value;
+            const instruction = document.getElementById("target-instruction").value;
+            
+            if (!url) {
+                alert("Please enter a URL");
+                return;
+            }
+
+            // Validate fields
+            const validFields = fields.filter(f => f.name.trim() !== "" && f.desc.trim() !== "");
+            if (validFields.length === 0) {
+                alert("Please ensure all fields have a name and description.");
+                return;
+            }
+
+            // UI State Loading
+            const btnText = document.getElementById("btn-text");
+            const btnLoader = document.getElementById("btn-loader");
+            const resultsArea = document.getElementById("results-area");
+            const jsonOutput = document.getElementById("json-output");
+            
+            btnText.style.display = "none";
+            btnLoader.style.display = "block";
+            resultsArea.style.display = "none";
+
+            try {
+                // Map to API structure
+                const payload = {
+                    url: url,
+                    instruction: instruction,
+                    fields: validFields.map(f => ({ name: f.name, description: f.desc, type: f.type }))
+                };
+
+                const response = await fetch("/api/scrape", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json();
+                
+                if (!response.ok) {
+                    throw new Error(data.detail || "Scraping failed");
+                }
+
+                // Show Results with Animation
+                jsonOutput.textContent = JSON.stringify(data, null, 2);
+                resultsArea.style.display = "block";
+                gsap.fromTo(resultsArea, 
+                    { opacity: 0, y: 20 },
+                    { opacity: 1, y: 0, duration: 0.8, ease: "power2.out" }
+                );
+
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                // UI State Reset
+                btnText.style.display = "block";
+                btnLoader.style.display = "none";
+            }
+        }
+    </script>
+</body>
+</html>
