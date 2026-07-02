@@ -1,4 +1,5 @@
 import json
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 
@@ -219,11 +220,18 @@ async def export_crawl(job_id: str, req: Request, format: str = "json",
                     headers={"Content-Disposition": f'attachment; filename="scrapify-{job_id}.{ext}"'})
 
 
-# Serve the Awwwards-worthy frontend
+# Serve the frontend: the built React app when present (frontend/ → static/app),
+# otherwise the original zero-build page
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/")
 async def root():
+    if os.path.exists("static/app/index.html"):
+        return FileResponse("static/app/index.html")
+    return FileResponse("static/index.html")
+
+@app.get("/legacy")
+async def legacy():
     return FileResponse("static/index.html")
 
 if __name__ == "__main__":

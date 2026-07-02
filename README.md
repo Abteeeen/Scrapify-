@@ -34,7 +34,19 @@ requests, not one launch per fetch.
    ```bash
    python api.py
    ```
-4. Open `http://localhost:8000` and pick a mode.
+4. Open `http://localhost:8000`, paste a URL, and hit **Scrape site**.
+
+The UI is a React + TypeScript app (source in `frontend/`, prebuilt into
+`static/app/` so no Node toolchain is needed to run the server). To hack on it:
+
+```bash
+cd frontend
+npm install
+npm run dev     # dev server with API proxy to :8000
+npm run build   # type-checks and rebuilds static/app/
+```
+
+The previous zero-build page is still served at `/legacy`.
 
 If Playwright's own Chromium download isn't available, point Scrapify at any
 installed Chromium binary: `SCRAPIFY_CHROMIUM_PATH=/path/to/chrome`.

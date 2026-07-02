@@ -7,3 +7,6 @@ venv/
 
 # Local database
 scrapify.db
+
+# Frontend
+frontend/node_modules/
