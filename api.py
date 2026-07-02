@@ -8,8 +8,15 @@ import os
 
 app = FastAPI(title="Unified Scraper API")
 
-# Initialize the scraper instance (uses GROQ_API_KEY from .env)
-scraper = UnifiedScraper()
+# Lazily initialized scraper instance (uses GROQ_API_KEY from .env), so the
+# app can be imported/served without a key until the first scrape
+_scraper: UnifiedScraper | None = None
+
+def get_scraper() -> UnifiedScraper:
+    global _scraper
+    if _scraper is None:
+        _scraper = UnifiedScraper()
+    return _scraper
 
 class FieldDefinition(BaseModel):
     name: str
@@ -39,7 +46,7 @@ async def api_scrape(request: ScrapeRequest):
         DynamicSchema = create_model("DynamicSchema", **model_fields)
         
         # Run the unified scraper engine
-        result = await scraper.scrape(
+        result = await get_scraper().scrape(
             url=request.url,
             schema=DynamicSchema,
             instruction=request.instruction
