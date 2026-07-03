@@ -107,7 +107,8 @@ class UnifiedScraper:
         3. Extract (LLM + Pydantic + Fallback Chain)
         """
         raw_html = ""
-        
+        used_static = False
+
         if force_js:
             print(f"[*] Fetching {url} with Playwright (Dynamic)...")
             raw_html = await self._fetch_dynamic(url)
@@ -119,13 +120,24 @@ class UnifiedScraper:
                 if len(raw_html) < 500 or "You need to enable JavaScript" in raw_html or "id=\"root\"" in raw_html:
                     print("[*] Detected JS-rendered page. Falling back to Playwright...")
                     raw_html = await self._fetch_dynamic(url)
+                else:
+                    used_static = True
             except Exception as e:
                 print(f"[*] Static fetch failed ({e}). Falling back to Playwright...")
                 raw_html = await self._fetch_dynamic(url)
 
         print("[*] Minifying HTML to Markdown...")
         markdown_content = self._minify(raw_html)
-        
+
+        # Markup heuristics can miss JS apps (SPA shells don't all use id="root");
+        # an all-but-empty page after minification is the reliable tell. Without this,
+        # the LLM is handed nothing and hallucinates plausible-looking data.
+        if used_static and len(markdown_content.strip()) < 200:
+            print("[*] Static fetch produced no visible content. Falling back to Playwright...")
+            raw_html = await self._fetch_dynamic(url)
+            markdown_content = self._minify(raw_html)
+
+
         # Prevent token overflow by truncating absurdly large pages (optional safety limit)
         if len(markdown_content) > 100000:
             markdown_content = markdown_content[:100000]
